@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerador de Ofícios ABNT</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter (UI) + Liberation Serif / Arial fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              50: '#f0f4f8',
+              100: '#d9e2ec',
+              200: '#bcccdc',
+              300: '#9fb3c8',
+              400: '#829ab1',
+              500: '#627d98',
+              600: '#486581',
+              700: '#334e68',
+              800: '#243b53',
+              900: '#102a43',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Estilos gerais da interface */
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f0f4f8;
+      color: #102a43;
+      margin: 0;
+    }
+
+    /* Scrollbar discreta para o painel lateral */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background-color: #bcccdc;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #829ab1;
+    }
+
+    /* Folha A4 real: 210mm x 297mm */
+    .a4-page {
+      width: 210mm;
+      min-height: 297mm;
+      background-color: #ffffff;
+      background-size: 100% 100%;
+      background-position: top left;
+      background-repeat: no-repeat;
+      box-shadow: 0 20px 50px rgba(16, 42, 67, 0.16), 0 4px 12px rgba(16, 42, 67, 0.08);
+      position: relative;
+      color: #000000;
+      /* Margens ABNT padrão (esquerda 3cm, direita 2cm) - superior e inferior controladas por JS */
+      padding-left: 3cm;
+      padding-right: 2cm;
+      padding-top: 4.4cm;
+      padding-bottom: 3.1cm;
+      transition: padding-top 0.1s ease, padding-bottom 0.1s ease;
+      overflow: hidden;
+    }
+
+    /* Camadas institucionais do papel timbrado (cabeçalho, marca d'água e rodapé) */
+    .letterhead-header {
+      position: absolute;
+      top: 0.75cm;
+      left: 2cm;
+      right: 2cm;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .letterhead-watermark {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -48%);
+      width: 11.5cm;
+      height: 12.5cm;
+      opacity: 0.11;
+      z-index: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .letterhead-footer {
+      position: absolute;
+      bottom: 0.7cm;
+      left: 2cm;
+      right: 2cm;
+      z-index: 2;
+      pointer-events: none;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 0.2cm;
+      text-align: center;
+      font-size: 8.2pt;
+      line-height: 1.3;
+      color: #334e68;
+    }
+
+    .a4-content-layer {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Regras tipográficas ABNT dentro da folha A4 */
+    .abnt-doc {
+      font-size: 12pt;
+      line-height: 1.5;
+      color: #000000;
+    }
+
+    .abnt-doc.font-arial {
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .abnt-doc.font-times {
+      font-family: 'Times New Roman', Times, Georgia, serif;
+    }
+
+    .abnt-paragraph {
+      text-align: justify;
+      text-indent: 1.25cm;
+      line-height: 1.5;
+      margin-bottom: 12pt;
+      word-wrap: break-word;
+    }
+
+    /* Guias visuais sutis de margem quando o usuário ajusta o timbre */
+    .margin-guide-active::before,
+    .margin-guide-active::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed rgba(36, 59, 83, 0.35);
+      pointer-events: none;
+    }
+    .margin-guide-active::before {
+      top: var(--guide-top, 3.5cm);
+    }
+    .margin-guide-active::after {
+      bottom: var(--guide-bottom, 2.5cm);
+    }
+
+    /* Wrapper responsivo para escalar a folha A4 em telas menores sem perder proporção */
+    .preview-scale-wrapper {
+      transform-origin: top center;
+    }
+
+    /* Sliders estilizados */
+    input[type='range'] {
+      accent-color: #102a43;
+    }
+
+    /* Toast de notificação */
+    #toast {
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+
+    /* Regras exclusivas para Impressão / Salvar PDF */
+    @page {
+      size: A4;
+      margin: 0;
+    }
+
+    @media print {
+      html,
+      body {
+        width: 210mm;
+        height: 297mm;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .print-container {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: visible !important;
+        width: 100% !important;
+        height: auto !important;
+        background: transparent !important;
+      }
+
+      .preview-scale-wrapper {
+        transform: none !important;
+        width: 210mm !important;
+        margin: 0 !important;
+      }
+
+      .a4-page {
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        width: 210mm !important;
+        min-height: 297mm !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        page-break-after: auto;
+      }
+
+      .letterhead-header,
+      .letterhead-watermark,
+      .letterhead-footer {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .margin-guide-active::before,
+      .margin-guide-active::after {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Cabeçalho Institucional -->
+  <header class="no-print bg-navy-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Marca -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-navy-700 border border-navy-500/40 flex items-center justify-center shadow-inner">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Gerador de Ofícios ABNT</h1>
+          <p class="text-xs text-navy-200 hidden sm:block">Redação Oficial com papel timbrado personalizado em formato A4</p>
+        </div>
+      </div>
+
+      <!-- Ações principais -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          id="btnExample"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg bg-navy-800 hover:bg-navy-700 border border-navy-600 text-navy-50 transition flex items-center gap-1.5"
+          title="Preencher com um modelo pronto de ofício"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          Carregar Exemplo
+        </button>
+
+        <button
+          type="button"
+          id="btnDownloadWord"
+          class="px-3 py-2 text-xs sm:text-sm font-medium rounded-lg bg-white text-navy-900 hover:bg-navy-50 transition flex items-center gap-1.5 shadow-sm"
+          title="Baixar arquivo editável compatível com Microsoft Word"
+        >
+          <svg class="w-4 h-4 text-blue-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Baixar Word (.doc)
+        </button>
+
+        <button
+          type="button"
+          id="btnPrint"
+          class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow-sm"
+          title="Imprimir ou Salvar como PDF em tamanho A4 exato"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          Imprimir / Salvar PDF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal: Layout dividido -->
+  <main class="flex-1 flex flex-col lg:flex-row max-w-[1600px] w-full mx-auto">
+
+    <!-- PAINEL ESQUERDO: Formulário de Preenchimento -->
+    <aside class="no-print w-full lg:w-[440px] xl:w-[480px] shrink-0 bg-white border-r border-navy-100 lg:h-[calc(100vh-64px)] lg:overflow-y-auto custom-scroll p-4 sm:p-5 space-y-5">
+
+      <!-- Aviso discreto sobre o PDF anexado -->
+      <div class="bg-amber-50/90 border border-amber-200 rounded-xl p-3 text-[11px] leading-relaxed text-amber-950">
+        <p class="font-semibold flex items-center gap-1.5 mb-0.5">
+          <svg class="w-3.5 h-3.5 text-amber-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Observação do arquivo anexado
+        </p>
+        <p>
+          O PDF enviado (<em>Ofício nº 065- 2026.pdf</em>) trazia o conteúdo do <strong>Ofício nº 066/2026</strong>. Para impressão perfeita em alta resolução, recomenda-se usar uma imagem PNG/SVG limpa do brasão caso não queira resquícios do documento antigo.
+        </p>
+      </div>
+
+      <!-- 1. Papel Timbrado e Margens -->
+      <section class="bg-navy-50/70 border border-navy-100 rounded-xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-navy-900 flex items-center gap-2">
+            <svg class="w-4 h-4 text-navy-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            Papel Timbrado &amp; Margens ABNT
+          </h2>
+          <button
+            type="button"
+            id="btnRemoveLetterhead"
+            class="hidden text-xs font-medium text-red-600 hover:text-red-700 hover:underline"
+          >
+            Remover imagem
+          </button>
+        </div>
+
+        <!-- Seletor de Cabeçalho Institucional -->
+        <div>
+          <label class="block text-xs font-semibold text-navy-800 mb-1.5">Tipo de Cabeçalho</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-header="padrao"
+              class="header-btn px-2.5 py-2 text-xs font-semibold rounded-lg border transition bg-navy-900 text-white border-navy-900"
+            >
+              Padrão (SESAU)
+            </button>
+            <button
+              type="button"
+              data-header="ouvidoria"
+              class="header-btn px-2.5 py-2 text-xs font-semibold rounded-lg border transition bg-white text-navy-800 border-navy-200 hover:bg-navy-50"
+            >
+              Ouvidoria SUS - SESAU
+            </button>
+          </div>
+        </div>
+
+        <!-- Switches: Marca d'água e Rodapé -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <label class="flex items-center justify-between gap-2 bg-white border border-navy-200 rounded-lg px-3 py-2 cursor-pointer">
+            <span class="text-xs font-medium text-navy-800">Marca d'água</span>
+            <input id="toggleWatermark" type="checkbox" checked class="w-4 h-4 accent-navy-900 cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between gap-2 bg-white border border-navy-200 rounded-lg px-3 py-2 cursor-pointer">
+            <span class="text-xs font-medium text-navy-800">Rodapé oficial</span>
+            <input id="toggleFooter" type="checkbox" checked class="w-4 h-4 accent-navy-900 cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- Área de Upload -->
+        <label
+          for="letterheadInput"
+          class="flex flex-col items-center justify-center w-full p-3.5 border-2 border-dashed border-navy-200 hover:border-navy-400 rounded-xl bg-white cursor-pointer transition text-center"
+        >
+          <svg class="w-6 h-6 text-navy-400 mb-1" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <span id="uploadLabel" class="text-xs font-medium text-navy-700">Substituir por timbrado próprio (PNG/JPG/SVG)</span>
+          <span class="text-[11px] text-navy-400 mt-0.5">Opcional • Sobrepõe o timbre padrão</span>
+          <input id="letterheadInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" class="hidden" />
+        </label>
+
+        <!-- Sliders de Margem Superior e Inferior -->
+        <div class="space-y-3 pt-1">
+          <div>
+            <div class="flex justify-between text-xs font-medium text-navy-800 mb-1">
+              <label for="marginTop">Margem Superior (cabeçalho)</label>
+              <span id="marginTopVal" class="font-semibold text-navy-900">4,4 cm</span>
+            </div>
+            <input id="marginTop" type="range" min="1.5" max="8" step="0.1" value="4.4" class="w-full cursor-pointer" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-medium text-navy-800 mb-1">
+              <label for="marginBottom">Margem Inferior (rodapé)</label>
+              <span id="marginBottomVal" class="font-semibold text-navy-900">3,1 cm</span>
+            </div>
+            <input id="marginBottom" type="range" min="1.5" max="7" step="0.1" value="3.1" class="w-full cursor-pointer" />
+          </div>
+
+          <p class="text-[11px] text-navy-500">
+            Margens fixas ABNT: <strong>Esquerda 3,0 cm</strong> • <strong>Direita 2,0 cm</strong>.
+          </p>
+        </div>
+
+        <!-- Seletor de Fonte ABNT -->
+        <div class="pt-1 border-t border-navy-200/70">
+          <label class="block text-xs font-semibold text-navy-800 mb-1.5">Fonte ABNT (12 pt)</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-font="arial"
+              class="font-btn px-3 py-2 text-xs font-semibold rounded-lg border transition bg-navy-900 text-white border-navy-900"
+            >
+              Arial (12 pt)
+            </button>
+            <button
+              type="button"
+              data-font="times"
+              class="font-btn px-3 py-2 text-xs font-semibold rounded-lg border transition bg-white text-navy-800 border-navy-200 hover:bg-navy-50"
+            >
+              Times New Roman (12 pt)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Identificação do Ofício -->
+      <section class="space-y-3">
+        <h2 class="text-sm font-bold text-navy-900 border-b border-navy-100 pb-1.5">Identificação do Documento</h2>
+
+        <div>
+          <label for="oficioNum" class="block text-xs font-medium text-navy-700 mb-1">Número do Ofício / Sigla do Setor</label>
+          <input id="oficioNum" type="text" placeholder="Ex: Ofício nº 042/2026 - SMS" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="localData" class="block text-xs font-medium text-navy-700 mb-1">Local e Data</label>
+          <input id="localData" type="text" placeholder="Ex: São Miguel do Guamá - PA, 18 de dezembro de 2026." class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="assunto" class="block text-xs font-medium text-navy-700 mb-1">Assunto</label>
+          <input id="assunto" type="text" placeholder="Ex: Solicitação de materiais de expediente" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+      </section>
+
+      <!-- 3. Destinatário -->
+      <section class="space-y-3">
+        <h2 class="text-sm font-bold text-navy-900 border-b border-navy-100 pb-1.5">Destinatário</h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="destTratamento" class="block text-xs font-medium text-navy-700 mb-1">Pronome de tratamento</label>
+            <input id="destTratamento" type="text" placeholder="Ex: A Sua Senhoria o Senhor" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+          </div>
+          <div>
+            <label for="destNome" class="block text-xs font-medium text-navy-700 mb-1">Nome completo</label>
+            <input id="destNome" type="text" placeholder="Ex: Carlos Eduardo Silva" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+          </div>
+        </div>
+
+        <div>
+          <label for="destCargo" class="block text-xs font-medium text-navy-700 mb-1">Cargo / Função</label>
+          <input id="destCargo" type="text" placeholder="Ex: Secretário Municipal de Administração" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="destOrgao" class="block text-xs font-medium text-navy-700 mb-1">Órgão / Instituição</label>
+          <input id="destOrgao" type="text" placeholder="Ex: Prefeitura Municipal de São Miguel do Guamá" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="destEndereco" class="block text-xs font-medium text-navy-700 mb-1">Endereço / Cidade - UF</label>
+          <input id="destEndereco" type="text" placeholder="Ex: Av. Presidente Vargas, nº 100 – Centro, São Miguel do Guamá - PA" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+      </section>
+
+      <!-- 4. Corpo do Ofício -->
+      <section class="space-y-3">
+        <h2 class="text-sm font-bold text-navy-900 border-b border-navy-100 pb-1.5">Corpo do Texto</h2>
+
+        <div>
+          <label for="vocativo" class="block text-xs font-medium text-navy-700 mb-1">Vocativo</label>
+          <input id="vocativo" type="text" placeholder="Ex: Prezado Senhor," class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="corpo" class="text-xs font-medium text-navy-700">Parágrafos do texto</label>
+            <span class="text-[11px] text-navy-400">Separe com uma linha em branco</span>
+          </div>
+          <textarea
+            id="corpo"
+            rows="8"
+            placeholder="Digite o texto do ofício aqui. Deixe uma linha em branco entre cada parágrafo para aplicar automaticamente o recuo ABNT de 1,25 cm, alinhamento justificado e espaçamento 1,5..."
+            class="w-full px-3 py-2.5 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600 resize-y leading-relaxed"
+          ></textarea>
+        </div>
+
+        <div>
+          <label for="fecho" class="block text-xs font-medium text-navy-700 mb-1">Fecho</label>
+          <select id="fecho" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 bg-white focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600">
+            <option value="Atenciosamente,">Atenciosamente,</option>
+            <option value="Respeitosamente,">Respeitosamente,</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- 5. Assinatura -->
+      <section class="space-y-3 pb-4">
+        <h2 class="text-sm font-bold text-navy-900 border-b border-navy-100 pb-1.5">Assinatura do Remetente</h2>
+
+        <div>
+          <label for="remNome" class="block text-xs font-medium text-navy-700 mb-1">Nome do remetente</label>
+          <input id="remNome" type="text" placeholder="Ex: Maria Aparecida Oliveira" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="remCargo" class="block text-xs font-medium text-navy-700 mb-1">Cargo / Função</label>
+          <input id="remCargo" type="text" placeholder="Ex: Diretora de Departamento" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+
+        <div>
+          <label for="remSetor" class="block text-xs font-medium text-navy-700 mb-1">Setor / Matrícula (opcional)</label>
+          <input id="remSetor" type="text" placeholder="Ex: Setor de Compras • Matrícula nº 12345" class="w-full px-3 py-2 text-sm rounded-lg border border-navy-200 focus:outline-none focus:ring-2 focus:ring-navy-500/40 focus:border-navy-600" />
+        </div>
+      </section>
+    </aside>
+
+    <!-- PAINEL DIREITO: Pré-visualização A4 em Tempo Real -->
+    <section class="print-container flex-1 bg-navy-100/70 lg:h-[calc(100vh-64px)] lg:overflow-y-auto custom-scroll p-4 sm:p-8 flex flex-col items-center">
+      <!-- Barra informativa discreta -->
+      <div class="no-print w-full max-w-[210mm] mb-3 flex items-center justify-between text-xs text-navy-600">
+        <span>Pré-visualização em tempo real • <strong>Folha A4 (210 × 297 mm)</strong> • Pág. 1</span>
+        <span id="statusIndicator" class="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          Timbre SMG ativo
+        </span>
+      </div>
+
+      <!-- Wrapper com escala responsiva -->
+      <div id="scaleOuter" class="w-full flex justify-center">
+        <div id="scaleWrapper" class="preview-scale-wrapper">
+          <!-- Folha A4 -->
+          <article id="a4Sheet" class="a4-page abnt-doc font-arial rounded-[2px]">
+            <!-- Marca d'água SVG central -->
+            <div id="prevWatermark" class="letterhead-watermark" aria-hidden="true">
+              <svg viewBox="0 0 240 260" class="w-full h-full">
+                <path d="M22 26 L218 26 L204 162 C196 208 160 236 120 250 C80 236 44 208 36 162 Z" fill="#dbeafe" stroke="#1e3a8a" stroke-width="5" />
+                <path d="M38 42 L202 42 L190 156 C183 194 154 218 120 231 C86 218 57 194 50 156 Z" fill="#eff6ff" stroke="#15803d" stroke-width="2.5" />
+                <path d="M40 120 L198 78 L204 106 L46 148 Z" fill="#1d4ed8" />
+                <text x="122" y="118" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="bold" transform="rotate(-15 122 118)">JUSTIÇA E TRABALHO</text>
+                <text x="120" y="192" text-anchor="middle" fill="#1e3a8a" font-size="12" font-weight="bold">SÃO MIGUEL DO GUAMÁ</text>
+              </svg>
+            </div>
+
+            <!-- Cabeçalho Institucional -->
+            <header id="prevHeader" class="letterhead-header">
+              <div class="flex items-center justify-between gap-3 border-b-2 border-navy-900 pb-2">
+                <div class="flex items-center gap-3">
+                  <svg viewBox="0 0 64 68" class="w-12 h-13 shrink-0" aria-hidden="true">
+                    <path d="M6 6 L58 6 L54 42 C52 54 42 61 32 65 C22 61 12 54 10 42 Z" fill="#93c5fd" stroke="#1e3a8a" stroke-width="3" />
+                    <path d="M10 31 L54 21 L55 29 L11 39 Z" fill="#1d4ed8" />
+                    <circle cx="32" cy="18" r="4" fill="#15803d" />
+                  </svg>
+                  <div class="leading-tight">
+                    <div class="text-[11pt] font-bold tracking-wide text-navy-900 uppercase">PREFEITURA DE SÃO MIGUEL DO GUAMÁ</div>
+                    <div class="text-[8.5pt] font-semibold text-emerald-700 uppercase tracking-wider">O FUTURO É AGORA!</div>
+                    <div id="prevHeaderSub" class="text-[9.5pt] font-bold text-navy-800 uppercase">SECRETARIA MUNICIPAL DE SAÚDE</div>
+                  </div>
+                </div>
+                <div class="text-right text-[7.5pt] text-navy-700 leading-snug hidden sm:block">
+                  <div>PA • CEP 68.660-000</div>
+                  <div>CNPJ 11.454.760/0001-95</div>
+                </div>
+              </div>
+            </header>
+
+            <!-- Conteúdo ABNT -->
+            <div class="a4-content-layer">
+              <!-- Número do Ofício -->
+              <div id="prevOficioNum" class="font-bold text-left mb-3 min-h-[1.2em]"></div>
+
+              <!-- Local e Data -->
+              <div id="prevLocalData" class="text-right mb-6 min-h-[1.2em]"></div>
+
+              <!-- Assunto -->
+              <div id="prevAssuntoWrap" class="mb-6 hidden">
+                <span class="font-bold">Assunto: </span><span id="prevAssunto"></span>
+              </div>
+
+              <!-- Destinatário -->
+              <div id="prevDestWrap" class="mb-6 leading-[1.35] hidden">
+                <div id="prevDestTratamento"></div>
+                <div id="prevDestNome" class="font-bold"></div>
+                <div id="prevDestCargo"></div>
+                <div id="prevDestOrgao"></div>
+                <div id="prevDestEndereco"></div>
+              </div>
+
+              <!-- Vocativo -->
+              <div id="prevVocativo" class="mb-5" style="text-indent: 1.25cm;"></div>
+
+              <!-- Corpo do Texto -->
+              <div id="prevCorpo"></div>
+
+              <!-- Fecho -->
+              <div id="prevFecho" class="mt-8 mb-14" style="text-indent: 1.25cm;">Atenciosamente,</div>
+
+              <!-- Assinatura -->
+              <div id="prevAssinaturaWrap" class="text-center leading-[1.3] mt-10 hidden">
+                <div class="border-t border-black w-[7.5cm] mx-auto mb-1.5"></div>
+                <div id="prevRemNome" class="font-bold"></div>
+                <div id="prevRemCargo"></div>
+                <div id="prevRemSetor"></div>
+              </div>
+            </div>
+
+            <!-- Rodapé Institucional -->
+            <footer id="prevFooter" class="letterhead-footer">
+              JUSTIÇA E TRABALHO | Travessa Américo Lopes, 262 - São Manoel - CEP: 68.660-000 | CNPJ: 11.454.760/0001-95 | E-mail: smsaudeguama@gmail.com
+            </footer>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast de Feedback (substitui alert) -->
+  <div
+    id="toast"
+    class="no-print fixed bottom-5 right-5 z-50 bg-navy-900 text-white text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-lg opacity-0 translate-y-3 pointer-events-none flex items-center gap-2"
+  >
+    <span id="toastText"></span>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Estado da aplicação
+      const state = {
+        letterheadDataUrl: null,
+        headerMode: 'padrao', // 'padrao' | 'ouvidoria'
+        showWatermark: true,
+        showFooter: true,
+        marginTopCm: 4.4,
+        marginBottomCm: 3.1,
+        fontFamily: 'arial', // 'arial' ou 'times'
+      };
+
+      // Mapeamento de elementos do DOM
+      const els = {
+        letterheadInput: document.getElementById('letterheadInput'),
+        btnRemoveLetterhead: document.getElementById('btnRemoveLetterhead'),
+        uploadLabel: document.getElementById('uploadLabel'),
+        headerBtns: document.querySelectorAll('.header-btn'),
+        toggleWatermark: document.getElementById('toggleWatermark'),
+        toggleFooter: document.getElementById('toggleFooter'),
+        marginTop: document.getElementById('marginTop'),
+        marginBottom: document.getElementById('marginBottom'),
+        marginTopVal: document.getElementById('marginTopVal'),
+        marginBottomVal: document.getElementById('marginBottomVal'),
+        fontBtns: document.querySelectorAll('.font-btn'),
+        btnExample: document.getElementById('btnExample'),
+        btnPrint: document.getElementById('btnPrint'),
+        btnDownloadWord: document.getElementById('btnDownloadWord'),
+        a4Sheet: document.getElementById('a4Sheet'),
+        prevHeader: document.getElementById('prevHeader'),
+        prevHeaderSub: document.getElementById('prevHeaderSub'),
+        prevWatermark: document.getElementById('prevWatermark'),
+        prevFooter: document.getElementById('prevFooter'),
+        scaleOuter: document.getElementById('scaleOuter'),
+        scaleWrapper: document.getElementById('scaleWrapper'),
+        toast: document.getElementById('toast'),
+        toastText: document.getElementById('toastText'),
+
+        // Inputs
+        oficioNum: document.getElementById('oficioNum'),
+        localData: document.getElementById('localData'),
+        assunto: document.getElementById('assunto'),
+        destTratamento: document.getElementById('destTratamento'),
+        destNome: document.getElementById('destNome'),
+        destCargo: document.getElementById('destCargo'),
+        destOrgao: document.getElementById('destOrgao'),
+        destEndereco: document.getElementById('destEndereco'),
+        vocativo: document.getElementById('vocativo'),
+        corpo: document.getElementById('corpo'),
+        fecho: document.getElementById('fecho'),
+        remNome: document.getElementById('remNome'),
+        remCargo: document.getElementById('remCargo'),
+        remSetor: document.getElementById('remSetor'),
+
+        // Preview
+        prevOficioNum: document.getElementById('prevOficioNum'),
+        prevLocalData: document.getElementById('prevLocalData'),
+        prevAssuntoWrap: document.getElementById('prevAssuntoWrap'),
+        prevAssunto: document.getElementById('prevAssunto'),
+        prevDestWrap: document.getElementById('prevDestWrap'),
+        prevDestTratamento: document.getElementById('prevDestTratamento'),
+        prevDestNome: document.getElementById('prevDestNome'),
+        prevDestCargo: document.getElementById('prevDestCargo'),
+        prevDestOrgao: document.getElementById('prevDestOrgao'),
+        prevDestEndereco: document.getElementById('prevDestEndereco'),
+        prevVocativo: document.getElementById('prevVocativo'),
+        prevCorpo: document.getElementById('prevCorpo'),
+        prevFecho: document.getElementById('prevFecho'),
+        prevAssinaturaWrap: document.getElementById('prevAssinaturaWrap'),
+        prevRemNome: document.getElementById('prevRemNome'),
+        prevRemCargo: document.getElementById('prevRemCargo'),
+        prevRemSetor: document.getElementById('prevRemSetor'),
+      };
+
+      // Exibe uma notificação discreta
+      let toastTimer = null;
+      function showToast(message) {
+        els.toastText.textContent = message;
+        els.toast.classList.remove('opacity-0', 'translate-y-3', 'pointer-events-none');
+        els.toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          els.toast.classList.add('opacity-0', 'translate-y-3', 'pointer-events-none');
+          els.toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2800);
+      }
+
+      // Escapa HTML para evitar injeção na pré-visualização
+      function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      // Formata número em centímetros para padrão brasileiro (ex: 3,5 cm)
+      function formatCm(val) {
+        return Number(val).toFixed(1).replace('.', ',') + ' cm';
+      }
+
+      // Atualiza as margens superior e inferior da folha A4
+      function applyMargins() {
+        els.a4Sheet.style.paddingTop = `${state.marginTopCm}cm`;
+        els.a4Sheet.style.paddingBottom = `${state.marginBottomCm}cm`;
+        els.a4Sheet.style.setProperty('--guide-top', `${state.marginTopCm}cm`);
+        els.a4Sheet.style.setProperty('--guide-bottom', `${state.marginBottomCm}cm`);
+        els.marginTopVal.textContent = formatCm(state.marginTopCm);
+        els.marginBottomVal.textContent = formatCm(state.marginBottomCm);
+      }
+
+      // Mostra linhas guias temporárias ao arrastar sliders de margem
+      let guideTimer = null;
+      function showMarginGuidesTemporarily() {
+        els.a4Sheet.classList.add('margin-guide-active');
+        clearTimeout(guideTimer);
+        guideTimer = setTimeout(() => {
+          els.a4Sheet.classList.remove('margin-guide-active');
+        }, 900);
+      }
+
+      // Atualiza a fonte ABNT selecionada
+      function applyFont(fontKey) {
+        state.fontFamily = fontKey;
+        els.a4Sheet.classList.remove('font-arial', 'font-times');
+        els.a4Sheet.classList.add(fontKey === 'times' ? 'font-times' : 'font-arial');
+
+        els.fontBtns.forEach((btn) => {
+          const isActive = btn.dataset.font === fontKey;
+          btn.className = isActive
+            ? 'font-btn px-3 py-2 text-xs font-semibold rounded-lg border transition bg-navy-900 text-white border-navy-900'
+            : 'font-btn px-3 py-2 text-xs font-semibold rounded-lg border transition bg-white text-navy-800 border-navy-200 hover:bg-navy-50';
+        });
+      }
+
+      // Aplica o modo de cabeçalho, marca d'água e rodapé institucional
+      function applyInstitutionalTimbre() {
+        const hasCustomImage = Boolean(state.letterheadDataUrl);
+
+        els.headerBtns.forEach((btn) => {
+          const isActive = btn.dataset.header === state.headerMode;
+          btn.className = isActive
+            ? 'header-btn px-2.5 py-2 text-xs font-semibold rounded-lg border transition bg-navy-900 text-white border-navy-900'
+            : 'header-btn px-2.5 py-2 text-xs font-semibold rounded-lg border transition bg-white text-navy-800 border-navy-200 hover:bg-navy-50';
+        });
+
+        els.prevHeaderSub.textContent =
+          state.headerMode === 'ouvidoria'
+            ? 'SECRETARIA MUNICIPAL DE SAÚDE • OUVIDORIA SUS - SESAU'
+            : 'SECRETARIA MUNICIPAL DE SAÚDE';
+
+        els.prevHeader.style.display = hasCustomImage ? 'none' : 'block';
+        els.prevWatermark.style.display = !hasCustomImage && state.showWatermark ? 'flex' : 'none';
+        els.prevFooter.style.display = !hasCustomImage && state.showFooter ? 'block' : 'none';
+      }
+
+      // Renderiza todo o conteúdo do formulário na folha A4 em tempo real
+      function renderPreview() {
+        els.prevOficioNum.textContent = els.oficioNum.value.trim();
+        els.prevLocalData.textContent = els.localData.value.trim();
+
+        const assuntoVal = els.assunto.value.trim();
+        if (assuntoVal) {
+          els.prevAssunto.textContent = assuntoVal;
+          els.prevAssuntoWrap.classList.remove('hidden');
+        } else {
+          els.prevAssuntoWrap.classList.add('hidden');
+        }
+
+        const destFields = [
+          els.destTratamento.value.trim(),
+          els.destNome.value.trim(),
+          els.destCargo.value.trim(),
+          els.destOrgao.value.trim(),
+          els.destEndereco.value.trim(),
+        ];
+        if (destFields.some(Boolean)) {
+          els.prevDestTratamento.textContent = destFields[0];
+          els.prevDestNome.textContent = destFields[1];
+          els.prevDestCargo.textContent = destFields[2];
+          els.prevDestOrgao.textContent = destFields[3];
+          els.prevDestEndereco.textContent = destFields[4];
+          els.prevDestWrap.classList.remove('hidden');
+        } else {
+          els.prevDestWrap.classList.add('hidden');
+        }
+
+        const vocativoVal = els.vocativo.value.trim();
+        els.prevVocativo.textContent = vocativoVal;
+        els.prevVocativo.style.display = vocativoVal ? 'block' : 'none';
+
+        // Quebra o corpo do texto por linha em branco e cria parágrafos ABNT
+        const rawBody = els.corpo.value;
+        const paragraphs = rawBody
+          .split(/\n\s*\n/)
+          .map((p) => p.replace(/\n/g, ' ').trim())
+          .filter(Boolean);
+
+        els.prevCorpo.innerHTML = paragraphs
+          .map((p) => `<p class="abnt-paragraph">${escapeHtml(p)}</p>`)
+          .join('');
+
+        els.prevFecho.textContent = els.fecho.value;
+
+        const remNome = els.remNome.value.trim();
+        const remCargo = els.remCargo.value.trim();
+        const remSetor = els.remSetor.value.trim();
+        if (remNome || remCargo || remSetor) {
+          els.prevRemNome.textContent = remNome;
+          els.prevRemCargo.textContent = remCargo;
+          els.prevRemSetor.textContent = remSetor;
+          els.prevAssinaturaWrap.classList.remove('hidden');
+        } else {
+          els.prevAssinaturaWrap.classList.add('hidden');
+        }
+      }
+
+      // Ajusta a escala da folha A4 para caber confortavelmente em telas menores
+      function updatePreviewScale() {
+        const containerWidth = els.scaleOuter.clientWidth;
+        const a4WidthPx = 794; // 210mm aproximado a 96dpi
+        if (containerWidth > 0 && containerWidth < a4WidthPx) {
+          const scale = containerWidth / a4WidthPx;
+          els.scaleWrapper.style.transform = `scale(${scale})`;
+          els.scaleOuter.style.height = `${els.a4Sheet.offsetHeight * scale}px`;
+        } else {
+          els.scaleWrapper.style.transform = 'none';
+          els.scaleOuter.style.height = 'auto';
+        }
+      }
+
+      // Carrega o Ofício nº 066/2026 extraído do PDF como exemplo inicial
+      function loadExample() {
+        els.oficioNum.value = 'Ofício nº 066/2026 - Ouvidoria SUS - SESAU';
+        els.localData.value = 'São Miguel do Guamá - PA, 7 de dezembro de 2026.';
+        els.assunto.value = 'Encaminhamento de manifestação - Conduta funcional e quebra de sigilo profissional (ACS).';
+        els.destTratamento.value = 'À Senhora';
+        els.destNome.value = 'Luana Tainá Lima Amorin';
+        els.destCargo.value = 'Diretora da Atenção Primária à Saúde';
+        els.destOrgao.value = 'Secretaria Municipal de Saúde';
+        els.destEndereco.value = 'São Miguel do Guamá - PA';
+        els.vocativo.value = 'Prezada Senhora Diretora,';
+        els.corpo.value =
+          'Cumprimentando-o(a) cordialmente, sirvo-me do presente para encaminhar a esta Coordenação relato de manifestação registrada junto a esta Ouvidoria Municipal de Saúde, referente à conduta atribuída à Agente Comunitária de Saúde (ACS) identificada como Seglia do Socorro Flor Alves, vinculada à área de abrangência da Travessa Inácio Neto, Bairro Vila Nova, adstrita à Unidade Básica de Saúde (UBS) Antônio Pimentel.\n\n' +
+          'Conforme os fatos narrados à Ouvidoria, uma usuária idosa, acompanhada de sua filha, compareceu à UBS Pimentel para fins de imunização. Na ocasião, em via pública, na área externa da unidade e na presença de terceiros, a referida servidora teria abordado os familiares em tom de voz alterado, expondo publicamente informações relativas ao agendamento e não comparecimento da filha da idosa (mãe da manifestante) a um exame médico ocorrido na segunda-feira anterior.\n\n' +
+          'Adicionalmente, relata-se que, durante a mesma abordagem pública, bem como em visita realizada no sábado subsequente à residência de terceiros (madrinha da manifestante), a servidora teria feito indagações de cunho estritamente privado acerca do relacionamento conjugal dos genitores da manifestante, além de supostamente proferir informações inverídicas. Em decorrência do constrangimento sofrido diante da exposição pública, a usuária idosa teria apresentado quadro de mal-estar físico após retornar da unidade de saúde.\n\n' +
+          'Diante da gravidade dos fatos relatados — os quais, se confirmados, configuram violação aos deveres funcionais, aos princípios da Administração Pública, à Política Nacional de Humanização (PNH) e ao sigilo ético-profissional inerente às equipes de saúde —, solicito a Vossa Senhoria a adoção das providências cabíveis para apuração dos fatos, orientação técnica e verificação do cronograma de visitas domiciliares, no prazo de 5 (cinco) dias úteis.';
+        els.fecho.value = 'Atenciosamente,';
+        els.remNome.value = 'Sandro Rennan Guerreiro Lopes';
+        els.remCargo.value = 'Ouvidor/Chefe de Unidade';
+        els.remSetor.value = 'Portaria nº 097/2025';
+
+        renderPreview();
+        updatePreviewScale();
+        showToast('Ofício nº 066/2026 carregado com o timbre institucional!');
+      }
+
+      // Upload do papel timbrado
+      els.letterheadInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+
+        const validTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+        if (!validTypes.includes(file.type)) {
+          showToast('Envie uma imagem válida (PNG, JPG, WebP ou SVG).');
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          state.letterheadDataUrl = ev.target.result;
+          els.a4Sheet.style.backgroundImage = `url("${state.letterheadDataUrl}")`;
+          els.btnRemoveLetterhead.classList.remove('hidden');
+          els.uploadLabel.textContent = `Imagem carregada: ${file.name}`;
+          applyInstitutionalTimbre();
+          showToast('Timbrado próprio aplicado à folha A4!');
+        };
+        reader.onerror = () => {
+          showToast('Não foi possível ler a imagem selecionada.');
+        };
+        reader.readAsDataURL(file);
+      });
+
+      // Remover papel timbrado
+      els.btnRemoveLetterhead.addEventListener('click', () => {
+        state.letterheadDataUrl = null;
+        els.letterheadInput.value = '';
+        els.a4Sheet.style.backgroundImage = 'none';
+        els.btnRemoveLetterhead.classList.add('hidden');
+        els.uploadLabel.textContent = 'Substituir por timbrado próprio (PNG/JPG/SVG)';
+        applyInstitutionalTimbre();
+        showToast('Timbrado institucional restaurado.');
+      });
+
+      // Alternar tipo de cabeçalho
+      els.headerBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.headerMode = btn.dataset.header;
+          applyInstitutionalTimbre();
+        });
+      });
+
+      // Switches de marca d'água e rodapé
+      els.toggleWatermark.addEventListener('change', (e) => {
+        state.showWatermark = e.target.checked;
+        applyInstitutionalTimbre();
+      });
+
+      els.toggleFooter.addEventListener('change', (e) => {
+        state.showFooter = e.target.checked;
+        applyInstitutionalTimbre();
+      });
+
+      // Eventos dos sliders de margem
+      els.marginTop.addEventListener('input', (e) => {
+        state.marginTopCm = parseFloat(e.target.value);
+        applyMargins();
+        showMarginGuidesTemporarily();
+      });
+
+      els.marginBottom.addEventListener('input', (e) => {
+        state.marginBottomCm = parseFloat(e.target.value);
+        applyMargins();
+        showMarginGuidesTemporarily();
+      });
+
+      // Botões de fonte ABNT
+      els.fontBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyFont(btn.dataset.font);
+        });
+      });
+
+      // Botão carregar exemplo
+      els.btnExample.addEventListener('click', loadExample);
+
+      // Botão Imprimir / Salvar PDF
+      els.btnPrint.addEventListener('click', () => {
+        window.print();
+      });
+
+      // Botão Baixar Word (.doc) compatível com Microsoft Word e formatação ABNT
+      els.btnDownloadWord.addEventListener('click', () => {
+        try {
+          const fontName = state.fontFamily === 'times' ? 'Times New Roman' : 'Arial';
+          const paragraphsHtml = els.corpo.value
+            .split(/\n\s*\n/)
+            .map((p) => p.replace(/\n/g, ' ').trim())
+            .filter(Boolean)
+            .map(
+              (p) =>
+                `<p style="font-family:'${fontName}',sans-serif;font-size:12pt;line-height:150%;text-align:justify;text-indent:1.25cm;margin-top:0;margin-bottom:12pt;">${escapeHtml(
+                  p
+                )}</p>`
+            )
+            .join('');
+
+          const assuntoHtml = els.assunto.value.trim()
+            ? `<p style="font-family:'${fontName}',sans-serif;font-size:12pt;margin-bottom:18pt;"><strong>Assunto:</strong> ${escapeHtml(
+                els.assunto.value.trim()
+              )}</p>`
+            : '';
+
+          const destLines = [
+            els.destTratamento.value.trim(),
+            els.destNome.value.trim() ? `<strong>${escapeHtml(els.destNome.value.trim())}</strong>` : '',
+            els.destCargo.value.trim() ? escapeHtml(els.destCargo.value.trim()) : '',
+            els.destOrgao.value.trim() ? escapeHtml(els.destOrgao.value.trim()) : '',
+            els.destEndereco.value.trim() ? escapeHtml(els.destEndereco.value.trim()) : '',
+          ].filter(Boolean);
+
+          const destHtml = destLines.length
+            ? `<p style="font-family:'${fontName}',sans-serif;font-size:12pt;line-height:130%;margin-bottom:18pt;">${destLines.join(
+                '<br>'
+              )}</p>`
+            : '';
+
+          const remLines = [
+            els.remNome.value.trim() ? `<strong>${escapeHtml(els.remNome.value.trim())}</strong>` : '',
+            els.remCargo.value.trim() ? escapeHtml(els.remCargo.value.trim()) : '',
+            els.remSetor.value.trim() ? escapeHtml(els.remSetor.value.trim()) : '',
+          ].filter(Boolean);
+
+          const assinaturaHtml = remLines.length
+            ? `<p style="font-family:'${fontName}',sans-serif;font-size:12pt;text-align:center;line-height:130%;margin-top:36pt;">___________________________________<br>${remLines.join(
+                '<br>'
+              )}</p>`
+            : '';
+
+          const docHtml = `
+            <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                  xmlns:w="urn:schemas-microsoft-com:office:word"
+                  xmlns="http://www.w3.org/TR/REC-html40">
+              <head>
+                <meta charset="utf-8">
+                <title>${escapeHtml(els.oficioNum.value.trim() || 'Ofício ABNT')}</title>
+                <style>
+                  @page Section1 {
+                    size: 21cm 29.7cm;
+                    margin: ${state.marginTopCm}cm 2cm ${state.marginBottomCm}cm 3cm;
+                    mso-header-margin: 1cm;
+                    mso-footer-margin: 1cm;
+                    mso-paper-source: 0;
+                  }
+                  div.Section1 { page: Section1; }
+                  body { font-family: '${fontName}', sans-serif; font-size: 12pt; color: #000000; }
+                </style>
+              </head>
+              <body>
+                <div class="Section1">
+                  <p style="font-family:'${fontName}',sans-serif;font-size:12pt;font-weight:bold;margin-bottom:12pt;">${escapeHtml(
+                    els.oficioNum.value.trim()
+                  )}</p>
+                  <p style="font-family:'${fontName}',sans-serif;font-size:12pt;text-align:right;margin-bottom:18pt;">${escapeHtml(
+                    els.localData.value.trim()
+                  )}</p>
+                  ${assuntoHtml}
+                  ${destHtml}
+                  ${
+                    els.vocativo.value.trim()
+                      ? `<p style="font-family:'${fontName}',sans-serif;font-size:12pt;text-indent:1.25cm;margin-bottom:14pt;">${escapeHtml(
+                          els.vocativo.value.trim()
+                        )}</p>`
+                      : ''
+                  }
+                  ${paragraphsHtml}
+                  <p style="font-family:'${fontName}',sans-serif;font-size:12pt;text-indent:1.25cm;margin-top:24pt;margin-bottom:36pt;">${escapeHtml(
+                    els.fecho.value
+                  )}</p>
+                  ${assinaturaHtml}
+                </div>
+              </body>
+            </html>
+          `;
+
+          const blob = new Blob(['\ufeff', docHtml], {
+            type: 'application/msword;charset=utf-8',
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const safeFileName = (els.oficioNum.value.trim() || 'Oficio_ABNT')
+            .replace(/[^a-zA-Z0-9À-ÿ\-_ ]/g, '')
+            .replace(/\s+/g, '_');
+          a.href = url;
+          a.download = `${safeFileName}.doc`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+
+          showToast('Arquivo Word (.doc) baixado com sucesso!');
+        } catch (err) {
+          showToast('Erro ao gerar o arquivo Word.');
+        }
+      });
+
+      // Atualiza preview instantaneamente em qualquer campo
+      const inputIds = [
+        'oficioNum',
+        'localData',
+        'assunto',
+        'destTratamento',
+        'destNome',
+        'destCargo',
+        'destOrgao',
+        'destEndereco',
+        'vocativo',
+        'corpo',
+        'fecho',
+        'remNome',
+        'remCargo',
+        'remSetor',
+      ];
+      inputIds.forEach((id) => {
+        els[id].addEventListener('input', () => {
+          renderPreview();
+          updatePreviewScale();
+        });
+      });
+
+      // Inicialização
+      window.addEventListener('resize', updatePreviewScale);
+      applyMargins();
+      applyFont('arial');
+      applyInstitutionalTimbre();
+      loadExample();
+    })();
+  </script>
+</body>
+</html>
